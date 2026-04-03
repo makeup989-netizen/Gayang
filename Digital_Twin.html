@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>가양대교 3D 뷰어</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=Noto+Sans+KR:wght@300;400;500&display=swap');
+
+  :root {
+    --bg:      #080C14;
+    --panel:   #0D1420;
+    --border:  #1A2640;
+    --accent:  #00E5CC;
+    --text:    #C8D8E8;
+    --textMut: #5A7A99;
+    --mono:    'IBM Plex Mono', monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Noto Sans KR', sans-serif;
+    font-size: 13px;
+    overflow: hidden;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    height: 48px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    flex-shrink: 0;
+  }
+
+  .header-left { display: flex; align-items: center; gap: 14px; }
+
+  .logo-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  .logo-text {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    letter-spacing: .12em;
+  }
+
+  .logo-sub {
+    font-size: 10px;
+    color: var(--textMut);
+    letter-spacing: .04em;
+    margin-top: 1px;
+  }
+
+  .header-right { display: flex; align-items: center; gap: 16px; }
+
+  .ctrl-group {
+    display: flex;
+    gap: 4px;
+  }
+
+  .ctrl-btn {
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--textMut);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: .06em;
+    cursor: pointer;
+    transition: all .15s;
+  }
+
+  .ctrl-btn:hover, .ctrl-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(0,229,204,.08);
+  }
+
+  #canvas-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  #three-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* 로딩 오버레이 */
+  #loading-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    z-index: 10;
+    font-family: var(--mono);
+  }
+
+  .loading-title {
+    font-size: 13px;
+    color: var(--accent);
+    letter-spacing: .12em;
+    margin-bottom: 20px;
+  }
+
+  .loading-bar-wrap {
+    width: 280px;
+    height: 2px;
+    background: var(--border);
+    border-radius: 1px;
+    overflow: hidden;
+    margin-bottom: 10px;
+  }
+
+  #loading-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width .2s;
+  }
+
+  #load-progress {
+    font-size: 10px;
+    color: var(--textMut);
+    letter-spacing: .06em;
+  }
+
+  footer {
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    padding: 0 20px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--textMut);
+    flex-shrink: 0;
+  }
+
+  .legend-item {
+    display: flex; align-items: center; gap: 5px;
+  }
+
+  .legend-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <div class="logo-dot"></div>
+    <div>
+      <div class="logo-text">GAYANG BRIDGE · 3D VIEWER</div>
+      <div class="logo-sub">가양대교 3D 모델 뷰어</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="ctrl-group">
+      <button class="ctrl-btn active" onclick="setView('perspective')">3D VIEW</button>
+      <button class="ctrl-btn" onclick="setView('top')">TOP</button>
+      <button class="ctrl-btn" onclick="setView('side')">SIDE</button>
+      <button class="ctrl-btn" onclick="setView('front')">FRONT</button>
+    </div>
+  </div>
+</header>
+
+<div id="canvas-wrap">
+  <canvas id="three-canvas"></canvas>
+
+  <div id="loading-overlay">
+    <div class="loading-title">LOADING MODEL</div>
+    <div class="loading-bar-wrap">
+      <div id="loading-bar"></div>
+    </div>
+    <div id="load-progress">0%</div>
+  </div>
+</div>
+
+<footer>
+  <span>드래그: 회전</span>
+  <span>│</span>
+  <span>Shift+드래그: 이동</span>
+  <span>│</span>
+  <span>휠: 줌</span>
+  <span style="margin-left:auto;" id="model-info">—</span>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+
+// ── GLB 경로 ──────────────────────────────────────
+// GitHub LFS 배포 후 아래 URL로 교체하세요
+// const GLB_PATH = 'https://media.githubusercontent.com/media/makeup989-netizen/gayang/master/output/gayang_bridge.glb';
+const GLB_PATH = './output/gayang_bridge.glb';
+// ─────────────────────────────────────────────────
+
+const canvas = document.getElementById('three-canvas');
+const wrap   = document.getElementById('canvas-wrap');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setClearColor(0x0D1420, 1);
+renderer.shadowMap.enabled = true;
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 50000);
+camera.position.set(0, 800, 1500);
+camera.lookAt(0, 0, 0);
+
+// 조명
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+dirLight.position.set(100, 200, 100);
+dirLight.castShadow = true;
+scene.add(dirLight);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 0.6));
+
+// 바닥 평면
+const seaGeo = new THREE.PlaneGeometry(4000, 4000, 40, 40);
+const seaMat = new THREE.MeshStandardMaterial({
+  color: 0x0A3A5C, emissive: 0x051828, emissiveIntensity: 0.3,
+  roughness: 0.1, metalness: 0.8, transparent: true, opacity: 0.88,
+});
+const seaMesh = new THREE.Mesh(seaGeo, seaMat);
+seaMesh.rotation.x = -Math.PI / 2;
+scene.add(seaMesh);
+const seaPos = seaGeo.attributes.position;
+const seaOriginZ = new Float32Array(seaPos.count);
+for (let i = 0; i < seaPos.count; i++) seaOriginZ[i] = seaPos.getY(i);
+
+// 모델 그룹
+const bridgeGroup = new THREE.Group();
+scene.add(bridgeGroup);
+let modelLoaded = false;
+
+// GLB 로드
+const loader = new THREE.GLTFLoader();
+loader.load(
+  GLB_PATH,
+  function(gltf) {
+    const model = gltf.scene;
+    model.traverse(child => {
+      if (!child.isMesh) return;
+      child.castShadow = child.receiveShadow = true;
+      if (!child.material) return;
+      child.material.roughness = 0.6;
+      child.material.metalness = 0.2;
+    });
+
+    const box    = new THREE.Box3().setFromObject(model);
+    const size   = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+
+    model.position.sub(center);
+    bridgeGroup.add(model);
+
+    seaMesh.position.y = -size.y / 2 - 2;
+
+    const maxDim = Math.max(size.x, size.y, size.z);
+    radius = maxDim * 1.8;
+    camera.far  = maxDim * 50;
+    camera.near = maxDim * 0.0005;
+    camera.updateProjectionMatrix();
+
+    document.getElementById('loading-overlay').style.display = 'none';
+    document.getElementById('model-info').textContent =
+      `모델 크기: ${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)} m`;
+    modelLoaded = true;
+  },
+  function(xhr) {
+    if (xhr.lengthComputable) {
+      const pct = Math.round(xhr.loaded / xhr.total * 100);
+      document.getElementById('loading-bar').style.width = pct + '%';
+      document.getElementById('load-progress').textContent =
+        `${pct}%  (${(xhr.loaded/1024/1024).toFixed(1)} / ${(xhr.total/1024/1024).toFixed(1)} MB)`;
+    }
+  },
+  function(error) {
+    document.getElementById('loading-overlay').innerHTML = `
+      <div style="color:#E84040;font-family:var(--mono);margin-bottom:8px">모델 로드 실패</div>
+      <div style="color:#5A7A99;font-size:10px;font-family:var(--mono)">${error.message || String(error)}</div>
+      <div style="color:#5A7A99;font-size:10px;font-family:var(--mono);margin-top:6px">경로: ${GLB_PATH}</div>`;
+  }
+);
+
+// 카메라 컨트롤
+let theta = -Math.PI / 8, phi = Math.PI / 3.5, radius = 1200;
+let panX = 0, panY = 0, panZ = 0;
+let isDragging = false, prevX = 0, prevY = 0;
+
+canvas.addEventListener('mousedown', e => {
+  if (e.button === 0) { isDragging = true; prevX = e.clientX; prevY = e.clientY; }
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('mouseup', () => { isDragging = false; });
+window.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const dx = (e.clientX - prevX) * 0.005;
+  const dy = (e.clientY - prevY) * 0.005;
+  if (e.shiftKey) {
+    const panSpeed = radius * 0.001;
+    panX -= dx * panSpeed * Math.cos(theta) * 100;
+    panZ -= dx * panSpeed * (-Math.sin(theta)) * 100;
+    panY += dy * panSpeed * 100;
+  } else {
+    theta -= dx;
+    phi = Math.max(0.1, Math.min(Math.PI / 2.1, phi + dy));
+  }
+  prevX = e.clientX; prevY = e.clientY;
+});
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (e.shiftKey) panY -= e.deltaY * radius * 0.0002;
+  else radius = Math.max(10, Math.min(5000, radius + e.deltaY * 0.5));
+}, { passive: false });
+
+// 뷰 프리셋
+function setView(v) {
+  document.querySelectorAll('.ctrl-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+  panX = 0; panY = 0; panZ = 0;
+  if (v === 'perspective') { theta = -Math.PI / 8; phi = Math.PI / 3.5; }
+  if (v === 'top')         { theta = 0; phi = Math.PI / 2 - 0.01; }
+  if (v === 'side')        { theta = Math.PI / 2; phi = Math.PI / 6; }
+  if (v === 'front')       { theta = 0; phi = Math.PI / 6; }
+}
+
+// 애니메이션
+let t = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  t += 0.016;
+
+  camera.position.x = panX + Math.sin(theta) * Math.cos(phi) * radius;
+  camera.position.y = panY + Math.sin(phi) * radius;
+  camera.position.z = panZ + Math.cos(theta) * Math.cos(phi) * radius;
+  camera.lookAt(panX, panY, panZ);
+
+  // 파도
+  for (let i = 0; i < seaPos.count; i++) {
+    const x = seaPos.getX(i), z = seaPos.getZ(i);
+    seaPos.setY(i, seaOriginZ[i] + Math.sin(x * 0.015 + t * 0.6) * 0.8 + Math.sin(z * 0.01 + t * 0.4) * 0.6);
+  }
+  seaPos.needsUpdate = true;
+  seaGeo.computeVertexNormals();
+
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  if (renderer.domElement.width !== W || renderer.domElement.height !== H) {
+    renderer.setSize(W, H, false);
+    camera.aspect = W / H;
+    camera.updateProjectionMatrix();
+  }
+  renderer.render(scene, camera);
+}
+
+renderer.setSize(wrap.clientWidth, wrap.clientHeight, false);
+camera.aspect = wrap.clientWidth / wrap.clientHeight;
+camera.updateProjectionMatrix();
+animate();
+
+</script>
+</body>
+</html>
